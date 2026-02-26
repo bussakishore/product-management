@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Maven Project Object Model (POM) for Product Management Application.
+    Declares all dependencies, plugins, and build configurations required
+    to run a Spring Boot 3.2 application with JPA, AOP, Actuator, Caching,
+    Validation, OpenAPI docs, Lombok, and testing support.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        Spring Boot Parent POM: Inherits dependency management, plugin management,
+        and sensible defaults for all Spring Boot starters. Using 3.2.x which
+        requires Java 17+ (we target Java 21).
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.4.3</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>product-management</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>Product Management API</name>
+    <description>
+        A comprehensive Spring Boot 3 application demonstrating REST API design,
+        Spring Data JPA, AOP, Actuator, Caching, Bean Validation, and testing
+        with a simple Product CRUD domain.
+    </description>
+    <packaging>jar</packaging>
+
+    <properties>
+        <!-- Java version: 21+ (using Homebrew OpenJDK 25 on this machine) -->
+        <java.version>21</java.version>
+        <!-- Springdoc version for OpenAPI 3 / Swagger UI integration -->
+        <springdoc.version>2.8.5</springdoc.version>
+        <!-- JJWT version for JWT creation and validation -->
+        <jjwt.version>0.12.6</jjwt.version>
+    </properties>
+
+    <dependencies>
+
+        <!-- ============================================================
+             CORE WEB STARTER
+             Brings in Spring MVC, embedded Tomcat, Jackson JSON support.
+             Enables @RestController, @RequestMapping, ResponseEntity, etc.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING DATA JPA STARTER
+             Integrates Hibernate ORM + Spring Data repositories.
+             Enables @Entity, @Repository, JpaRepository<T,ID>, @Query, etc.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING AOP STARTER
+             Provides AspectJ-based AOP support within Spring context.
+             Enables @Aspect, @Around, @Before, @After, @Pointcut, etc.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING ACTUATOR
+             Exposes production-ready endpoints: /actuator/health, /metrics,
+             /info, /loggers, /env. Useful for monitoring and ops.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             BEAN VALIDATION STARTER
+             Integrates Hibernate Validator (Jakarta EE Validation API).
+             Enables @Valid, @NotBlank, @NotNull, @Size, @Min, @Max, etc.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING CACHE ABSTRACTION
+             Provides @EnableCaching, @Cacheable, @CacheEvict, @CachePut.
+             Uses ConcurrentMapCacheManager by default (no extra infra needed).
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             H2 IN-MEMORY DATABASE
+             Lightweight embedded database for development and testing.
+             scope=runtime means it's not on the compile classpath.
+             Access H2 console at http://localhost:8080/h2-console when enabled.
+             ============================================================ -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ============================================================
+             POSTGRESQL DRIVER (for production profile)
+             Included at runtime; only activated when spring.profiles.active=prod.
+             Comment out H2 and configure datasource in application-prod.properties.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING SECURITY STARTER
+             Adds authentication and authorization to the application.
+             Enables @EnableWebSecurity, SecurityFilterChain, UserDetailsService,
+             @PreAuthorize, @Secured, etc.
+             Once on the classpath, ALL endpoints require authentication by default.
+             We override this in SecurityConfig with explicit permit/deny rules.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             JJWT — Java JWT library (io.jsonwebtoken)
+             Three artifacts are required:
+               jjwt-api     : public API (compile scope)
+               jjwt-impl    : implementation (runtime only — don't compile against it)
+               jjwt-jackson : Jackson-based JSON serialization for JWT (runtime)
+             Used for: generating signed JWTs on login, validating them per request.
+             ============================================================ -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>${jjwt.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING SECURITY TEST
+             Provides @WithMockUser, SecurityMockMvcRequestPostProcessors,
+             and other test utilities for securing MockMvc tests.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- ============================================================
+             SPRINGDOC OPENAPI (Swagger UI)
+             Auto-generates OpenAPI 3 spec from @RestController classes.
+             Access Swagger UI at http://localhost:8080/swagger-ui.html
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING BOOT TEST STARTER
+             Bundles JUnit 5, Mockito, MockMvc, AssertJ, @SpringBootTest,
+             @WebMvcTest, @DataJpaTest slices. scope=test keeps it off prod.
+             ============================================================ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+                Spring Boot Maven Plugin:
+                - Repackages the JAR into an executable fat-JAR (uber-JAR).
+                - Supports 'mvn spring-boot:run' for local development.
+                - Excludes Lombok from the final artifact (annotation processing only).
+            -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
