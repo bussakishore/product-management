@@ -33,7 +33,7 @@ import java.time.ZoneId;
  * @Slf4j: Generates the Logger field automatically.
  */
 @Configuration
-@EnableConfigurationProperties(AppConfig.AppProperties.class)
+@EnableConfigurationProperties({AppConfig.AppProperties.class, SecurityUsersProperties.class})
 public class AppConfig {
 
     private static final Logger log = LoggerFactory.getLogger(AppConfig.class);

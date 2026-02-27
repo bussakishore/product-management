@@ -1,7 +1,10 @@
 package com.example.productmgmt.security;
 
+import com.example.productmgmt.config.SecurityUsersProperties;
+import com.example.productmgmt.config.SecurityUsersProperties.UserDefinition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -13,31 +16,28 @@ import org.springframework.stereotype.Service;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * UserDetailsServiceImpl — Custom UserDetailsService
+ * UserDetailsServiceImpl — Custom UserDetailsService backed by externalised config
  *
  * Spring Security requires a UserDetailsService bean to load user information
  * during authentication. When a login attempt is made, Spring Security calls
  * loadUserByUsername(username) and then verifies the provided password against
  * the stored (encoded) password using a PasswordEncoder.
  *
- * This implementation uses an in-memory Map for simplicity (no extra DB table needed).
- * In production, replace this with a JPA-backed UserRepository lookup.
+ * Users are no longer hardcoded here. They are read from configuration files:
+ *   Development : application-dev.properties   (plaintext passwords, never go to prod)
+ *   Production  : application-prod.properties  (passwords injected via env vars)
  *
- * User model:
- *   - admin / admin123  → ROLE_ADMIN (full access: create, update, delete, read)
- *   - user  / user123   → ROLE_USER  (read-only access: GET endpoints only)
- *   - viewer / viewer123 → ROLE_VIEWER (also read-only, for demonstrating multiple roles)
+ * This pattern follows the 12-Factor App methodology (Factor III — Config):
+ *   "Store config in the environment" — separating code from credentials so the
+ *   same codebase runs in dev, staging, and prod without changes.
  *
  * UserDetails interface (Spring Security contract):
- *   getUsername()     : the login name
- *   getPassword()     : BCrypt-encoded password hash
- *   getAuthorities()  : collection of GrantedAuthority (roles/permissions)
- *   isAccountNonExpired/Locked/CredentialsNonExpired/Enabled : account status flags
- *
- * Spring Security's User (org.springframework.security.core.userdetails.User)
- * implements UserDetails with a convenient static factory: User.withUsername(...).
+ *   getUsername()    : the login name
+ *   getPassword()    : BCrypt-encoded password hash
+ *   getAuthorities() : collection of GrantedAuthority (roles/permissions)
  *
  * @Service — registers as a Spring bean; auto-detected by SecurityConfig
  *   which declares AuthenticationManager using this bean.
@@ -48,58 +48,72 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     private static final Logger log = LoggerFactory.getLogger(UserDetailsServiceImpl.class);
 
     /**
-     * In-memory user store.
-     * Key: username (lowercase)
-     * Value: UserDetails with encoded password and roles
+     * Stores BCrypt-encoded passwords separately from UserDetails objects.
      *
-     * The PasswordEncoder is injected here to encode passwords at startup.
-     * We use BCryptPasswordEncoder (configured in SecurityConfig) — BCrypt
-     * automatically adds a random salt, making each hash unique even for the
-     * same plaintext password.
-     *
-     * Why not store plaintext? Rainbow table attacks and database dumps would
-     * immediately expose all passwords. BCrypt's cost factor (default 10)
-     * makes brute-force computationally expensive.
+     * WHY NOT store UserDetails directly?
+     * Spring Security calls eraseCredentials() on UserDetails after each
+     * authentication attempt. This sets the password field to null on the
+     * SAME object reference stored in the map, causing all subsequent login
+     * attempts to see an "Empty encoded password" and fail.
+     * Storing only the encoded password string (immutable) and building a fresh
+     * UserDetails on each loadUserByUsername() call avoids this entirely.
      */
-    private final Map<String, UserDetails> users = new HashMap<>();
+    private final Map<String, String> encodedPasswords = new HashMap<>();
+    private final Map<String, List<GrantedAuthority>> userAuthorities = new HashMap<>();
 
     /**
-     * Builds the in-memory user store at bean construction time.
-     * PasswordEncoder is injected to encode plaintext passwords into BCrypt hashes.
+     * Builds the in-memory credential store from the externalised configuration.
      *
-     * @param passwordEncoder the BCryptPasswordEncoder bean from SecurityConfig
+     * Configuration flow:
+     *   application-dev.properties  →  SecurityUsersProperties  →  here
+     *
+     * Each UserDefinition from the config contains a plaintext password (dev) or
+     * an env-var-injected value (prod). We encode it once with BCrypt at startup
+     * and store only the resulting hash — the original plaintext is never retained.
+     *
+     * BCrypt encoding is done here (not in the properties class) because:
+     *   1. Properties classes should be pure data holders.
+     *   2. Encoding needs a PasswordEncoder bean — injecting that into a
+     *      @ConfigurationProperties class would add unnecessary coupling.
+     *
+     * @param securityUsersProperties user definitions loaded from config files
+     * @param passwordEncoder BCryptPasswordEncoder from PasswordEncoderConfig
      */
-    public UserDetailsServiceImpl(PasswordEncoder passwordEncoder) {
-        // ADMIN — full CRUD access
-        users.put("admin", User.withUsername("admin")
-                .password(passwordEncoder.encode("admin123"))
-                .authorities(
-                        new SimpleGrantedAuthority("ROLE_ADMIN"),
-                        new SimpleGrantedAuthority("ROLE_USER")
-                )
-                .build());
+    public UserDetailsServiceImpl(SecurityUsersProperties securityUsersProperties,
+                                   PasswordEncoder passwordEncoder) {
+        List<UserDefinition> users = securityUsersProperties.getUsers();
 
-        // USER — can read and create, but not delete or update
-        users.put("user", User.withUsername("user")
-                .password(passwordEncoder.encode("user123"))
-                .authorities(
-                        new SimpleGrantedAuthority("ROLE_USER")
-                )
-                .build());
+        if (users.isEmpty()) {
+            log.warn("No users defined in app.security.users — authentication will fail for all requests!");
+        }
 
-        // VIEWER — read-only
-        users.put("viewer", User.withUsername("viewer")
-                .password(passwordEncoder.encode("viewer123"))
-                .authorities(
-                        new SimpleGrantedAuthority("ROLE_VIEWER")
-                )
-                .build());
+        for (UserDefinition userDef : users) {
+            String username = userDef.getUsername().toLowerCase();
 
-        log.info("In-memory user store initialized with {} users", users.size());
+            // Encode the password from config using BCrypt.
+            // The plaintext is only held in memory for the duration of this line.
+            encodedPasswords.put(username, passwordEncoder.encode(userDef.getPassword()));
+
+            // Convert String role names ("ROLE_ADMIN") → GrantedAuthority objects
+            List<GrantedAuthority> authorities = userDef.getRoles().stream()
+                    .map(SimpleGrantedAuthority::new)
+                    .collect(Collectors.toList());
+            userAuthorities.put(username, authorities);
+
+            log.info("Registered user '{}' with roles: {}", username, userDef.getRoles());
+        }
+
+        log.info("In-memory user store initialised with {} user(s) from configuration", encodedPasswords.size());
     }
 
     /**
-     * Loads a UserDetails object by username.
+     * Creates a FRESH UserDetails object on every call.
+     *
+     * This is critical: returning the same cached object would allow Spring
+     * Security's credential erasure to null out the stored password after the
+     * first authentication, breaking all future logins.
+     * Building a new User each time uses the immutable encodedPassword string
+     * from our map, which is never affected by eraseCredentials().
      *
      * Called by Spring Security's DaoAuthenticationProvider during the login flow:
      *   1. Client sends username + password to POST /api/auth/login.
@@ -109,35 +123,39 @@ public class UserDetailsServiceImpl implements UserDetailsService {
      *   5. If match → Authentication is populated and returned.
      *   6. If no match → BadCredentialsException is thrown.
      *
-     * Also called by JwtAuthenticationFilter on every request to reload UserDetails
-     * (in case roles changed since the token was issued — in-memory won't change,
-     * but a DB-backed implementation would reflect real-time changes).
-     *
      * @param username the username from the login request or JWT subject claim
-     * @return the UserDetails for this user
+     * @return a freshly constructed UserDetails for this user
      * @throws UsernameNotFoundException if no user exists with this username
      */
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        UserDetails user = users.get(username.toLowerCase());
-        if (user == null) {
-            log.warn("User not found: '{}'", username);
+        String lowerUsername = username.toLowerCase();
+        String encodedPassword = encodedPasswords.get(lowerUsername);
+
+        if (encodedPassword == null) {
+            log.warn("Authentication attempt for unknown user: '{}'", username);
             throw new UsernameNotFoundException("User not found: " + username);
         }
-        log.debug("Loaded user: '{}' with roles: {}", username,
-                user.getAuthorities().stream()
-                    .map(a -> a.getAuthority())
-                    .toList());
-        return user;
+
+        List<GrantedAuthority> authorities = userAuthorities.get(lowerUsername);
+        log.debug("Loaded user '{}' with roles: {}", lowerUsername,
+                authorities.stream().map(GrantedAuthority::getAuthority).toList());
+
+        // Build a fresh UserDetails — never reuse the same object across calls
+        return User.withUsername(lowerUsername)
+                .password(encodedPassword)
+                .authorities(authorities)
+                .build();
     }
 
     /**
-     * Returns all usernames in the store.
-     * Used for display/debug — not part of the UserDetailsService contract.
+     * Returns all registered usernames.
+     * Useful for admin endpoints or health checks.
+     * Intentionally returns only usernames — never passwords.
      *
-     * @return list of registered usernames
+     * @return unmodifiable list of registered usernames
      */
     public List<String> getAllUsernames() {
-        return List.copyOf(users.keySet());
+        return List.copyOf(encodedPasswords.keySet());
     }
 }
